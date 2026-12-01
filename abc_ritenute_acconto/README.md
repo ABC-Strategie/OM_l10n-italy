@@ -89,3 +89,11 @@ Casi della sezione 11 della specifica (1-26), su almeno un cliente nuovo e uno m
 4. CU e 770: casi 15-19; il caso 20 (telematico) resta aperto fino alle specifiche 2027.
 5. Validazione dello studio sulle regole di compensazioni e note di credito (N1, casi 7 e 22).
 6. Cliente migrato dalla 16: import OCA, confronto con le dichiarazioni OCA (menu del modulo `abc_account_withholding_tax_reports`, se installato), pagamento di una fattura OCA rimasta aperta, F24 di una quota OCA dovuta riconciliato in banca.
+
+## Versioni
+
+- **19.0.1.0.2** (26/11/2026)
+  - Ritenuta creata alla conferma anche se un altro modulo sovrascrive `_post()` e non restituisce i documenti confermati: si usano comunque i documenti di `self` gia' confermati, e `action_post()` fa da rete di sicurezza (creazione idempotente, nessun doppione). Se il valore restituito da `_post()` non e' un recordset compare un messaggio INFO nel log.
+  - Il file XML si legge solo se c'e' davvero una ritenuta da creare.
+  - Fattura: nuovo pulsante "Scritture ritenuta" che apre le scritture nel registro varie create ai pagamenti (e i relativi storni). Il widget pagamenti standard non ha il tasto "Visualizza" per queste scritture.
+- **19.0.1.0.1** (25/11/2026): causali e campo "Ciclo" in italiano.

@@ -197,9 +197,6 @@ class AbcWithholding(models.Model):
             ref_date = move.invoice_date or move.date
             if not force and start and ref_date and ref_date < start:
                 continue
-            tree = self._abc_get_einvoice_tree(move) if move.move_type in PASSIVE_TYPES else None
-            if tree is not None:
-                self._abc_update_partner_from_xml(move, tree)
             tax_lines = move.line_ids.filtered(
                 lambda l: l.display_type == "tax" and l.tax_line_id and l.tax_line_id._abc_wh_is_withholding()
             )
@@ -209,6 +206,11 @@ class AbcWithholding(models.Model):
             tax_lines -= existing.tax_line_id
             if not tax_lines:
                 continue
+            # Il file XML si legge solo se c'e' davvero qualcosa da creare
+            # (la funzione viene chiamata sia da _post sia da action_post).
+            tree = self._abc_get_einvoice_tree(move) if move.move_type in PASSIVE_TYPES else None
+            if tree is not None:
+                self._abc_update_partner_from_xml(move, tree)
             cycle = "passive" if move.move_type in PASSIVE_TYPES else "active"
             sign = -1 if move.move_type in REFUND_TYPES else 1
             net = sum(abs(l.balance) for l in move.line_ids if l.display_type == "payment_term")

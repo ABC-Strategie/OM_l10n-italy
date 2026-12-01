@@ -11,6 +11,11 @@
                         groups="abc_ritenute_acconto.group_wh_user">
                     <field name="abc_withholding_count" widget="statinfo" string="Ritenute"/>
                 </button>
+                <button name="action_view_abc_wh_transfer_moves" type="object" class="oe_stat_button"
+                        icon="fa-exchange" invisible="abc_wh_transfer_count == 0"
+                        groups="account.group_account_invoice">
+                    <field name="abc_wh_transfer_count" widget="statinfo" string="Scritture ritenuta"/>
+                </button>
             </xpath>
             <!-- Totale lordo e netto a pagare sotto i totali della fattura -->
             <xpath expr="//field[@name='tax_totals']" position="after">

@@ -1,6 +1,6 @@
 {
     "name": "ABC - Ritenute d'acconto attive e passive",
-    "version": "19.0.1.0.1",
+    "version": "19.0.1.0.2",
     "category": "Accounting/Localizations",
     "summary": "Registro, scadenzario e versamento F24 delle ritenute d'acconto, "
                "credito da ritenute subite, CU e 770",

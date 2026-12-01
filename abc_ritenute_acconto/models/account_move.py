@@ -1,7 +1,11 @@
+import logging
+
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
 from .withholding_line import LOCKED_STATES
+
+_logger = logging.getLogger(__name__)
 
 
 class AccountMove(models.Model):
@@ -16,10 +20,23 @@ class AccountMove(models.Model):
     abc_wh_net_to_pay = fields.Monetary(
         string="Netto a pagare", compute="_compute_abc_wh_totals", currency_field="currency_id")
 
+    abc_wh_transfer_count = fields.Integer(
+        string="Scritture ritenuta", compute="_compute_abc_wh_transfer_count")
+
     @api.depends("abc_withholding_ids")
     def _compute_abc_withholding_count(self):
         for move in self:
             move.abc_withholding_count = len(move.abc_withholding_ids)
+
+    def _abc_wh_transfer_moves(self):
+        """Scritture nel registro varie create ai pagamenti (e relativi storni)."""
+        transfers = self.sudo().abc_withholding_ids.line_ids.transfer_move_id
+        return transfers | transfers.reversal_move_ids
+
+    @api.depends("abc_withholding_ids.line_ids.transfer_move_id")
+    def _compute_abc_wh_transfer_count(self):
+        for move in self:
+            move.abc_wh_transfer_count = len(move._abc_wh_transfer_moves())
 
     @api.depends("line_ids.amount_currency", "line_ids.tax_line_id", "amount_total")
     def _compute_abc_wh_totals(self):
@@ -33,19 +50,42 @@ class AccountMove(models.Model):
 
     def _post(self, soft=True):
         posted = super()._post(soft)
+        # Altri moduli possono sovrascrivere _post e restituire un valore diverso dai documenti
+        # confermati (True, recordset vuoto o filtrato): si considerano comunque i documenti di
+        # self che dopo super() risultano confermati.
+        moves = self.filtered(lambda m: m.state == "posted")
+        if isinstance(posted, models.BaseModel) and posted._name == self._name:
+            moves |= posted
+        elif posted is not None:
+            _logger.info("abc_ritenute_acconto: _post() di un altro modulo ha restituito %r "
+                         "invece dei documenti confermati", posted)
+        self._abc_wh_after_post(moves)
+        return posted
+
+    def action_post(self):
+        res = super().action_post()
+        # Rete di sicurezza se un altro modulo non arriva al nostro _post():
+        # la creazione e' idempotente, le ritenute gia' create non si duplicano.
+        self._abc_wh_after_post(self.filtered(lambda m: m.state == "posted"))
+        return res
+
+    def _abc_wh_after_post(self, moves):
+        moves = moves.filtered(lambda m: m.state == "posted")
+        if not moves:
+            return
         withholding = self.env["abc.withholding"]
-        created = withholding._abc_create_from_moves(posted)
+        created = withholding._abc_create_from_moves(moves)
         # Riconciliazioni gia' esistenti: nota di credito riconciliata dentro super()._post()
         # e fatture rimesse in bozza (in Odoo 19 button_draft non toglie le riconciliazioni).
         terms = created.move_id.line_ids.filtered(lambda l: l.display_type == "payment_term")
         for partial in (terms.matched_debit_ids | terms.matched_credit_ids).sorted("id"):
             withholding._abc_process_partial(partial)
         # La riga ritenuta sul conto fornitore/cliente scade con la fattura (scadenzari, solleciti)
-        for move in posted:
+        for move in moves:
             wh_lines = move.line_ids.filtered(lambda l: l._abc_is_partner_withholding_line())
             if wh_lines and move.invoice_date_due:
-                wh_lines.write({"date_maturity": move.invoice_date_due})
-        return posted
+                wh_lines.filtered(lambda l: l.date_maturity != move.invoice_date_due).write(
+                    {"date_maturity": move.invoice_date_due})
 
     def js_remove_outstanding_partial(self, partial_id):
         """Dal widget pagamenti non si sgancia a mano la scrittura della ritenuta."""
@@ -92,3 +132,21 @@ class AccountMove(models.Model):
             "domain": [("move_id", "=", self.id)],
             "context": {"create": False},
         }
+
+    def action_view_abc_wh_transfer_moves(self):
+        self.ensure_one()
+        moves = self._abc_wh_transfer_moves()
+        action = {
+            "type": "ir.actions.act_window",
+            "name": self.env._("Scritture ritenuta"),
+            "res_model": "account.move",
+            "context": {"create": False},
+        }
+        if len(moves) == 1:
+            action.update({"view_mode": "form", "res_id": moves.id,
+                           "views": [(self.env.ref("account.view_move_form").id, "form")]})
+        else:
+            action.update({"view_mode": "list,form", "domain": [("id", "in", moves.ids)],
+                           "views": [(self.env.ref("account.view_move_tree").id, "list"),
+                                     (self.env.ref("account.view_move_form").id, "form")]})
+        return action
